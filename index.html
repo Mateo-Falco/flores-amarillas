@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Ramo de Tulipanes Amarillos</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.3/lib/p5.min.js"></script>
+  <style>
+    :root{
+      --bg:#0b0b0b;
+      --paper:#f6e6b8;
+      --paper-edge:#e4d39f;
+      --ribbon:#e54b4b;
+      --stem:#28B463;
+      --leaf:#2ECC71;
+      --yellow:#FFD84D;
+      --yellow-dark:#FFC94D;
+      --center:#FFB000;
+      --ui:#1e1e1e;
+      --ui2:#2a2a2a;
+      --text:#e8e8e8;
+    }
+    *{box-sizing:border-box}
+    html, body { margin:0; padding:0; background:var(--bg); color:var(--text); font-family:system-ui, -apple-system, Segoe UI, Roboto, Inter, sans-serif;}
+    header{display:flex; align-items:center; justify-content:center; gap:.75rem; padding:.8rem; background:linear-gradient(180deg, #101010, #0b0b0b);}
+    .controls{display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; justify-content:center}
+    .btn{background:var(--ribbon); border:none; color:white; padding:.6rem .9rem; border-radius:.6rem; font-weight:600; cursor:pointer}
+    .btn:active{transform:scale(.98)}
+    .field{display:flex; align-items:center; gap:.4rem; padding:.35rem .5rem; background:var(--ui); border-radius:.6rem}
+    .field label{font-size:.9rem; opacity:.85}
+    .field input[type="range"]{width:120px}
+    .hint{opacity:.75; font-size:.86rem}
+    main{max-width:900px; margin:0 auto; padding: .4rem 0 1rem}
+    canvas{display:block; width:100% !important; height:auto !important; margin:0 auto; outline:none}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="controls">
+      <button id="regen" class="btn">Rearmar ramo</button>
+      <div class="field">
+        <label for="count">Flores:</label>
+        <input id="count" type="range" min="5" max="11" step="2" value="7" />
+        <span id="countVal">7</span>
+      </div>
+      <div class="field">
+        <label for="spread">Apertura:</label>
+        <input id="spread" type="range" min="40" max="100" value="70" />
+        <span id="spreadVal">70</span>
+      </div>
+      <span class="hint"></span>
+    </div>
+  </header>
+  <main>
+    <!-- El canvas se inyecta aquí -->
+  </main>
+
+<script>
+/**
+ * Ramo de Tulipanes Amarillos — p5.js
+ * - Tulipanes estilizados (copa central + pétalos laterales), tallos y hojas
+ * - Menos amontonados usando colocación con separación mínima + relajación
+ * - Responsive: canvas se ajusta al ancho disponible
+ * - Botón "Rearmar ramo" y controles de cantidad/apertura
+ */
+
+let tulips = [];
+let seed = 20250921;
+let cx, cy, baseY;
+let ui = {};
+
+function setup(){
+  const container = document.querySelector('main');
+  const w = Math.min(container.clientWidth, 900);
+  const h = Math.max(560, Math.min(window.innerHeight - 120, 1100));
+  const cnv = createCanvas(w, h);
+  cnv.parent(container);
+  angleMode(DEGREES);
+  noLoop();
+
+  ui.regen  = document.getElementById('regen');
+  ui.count  = document.getElementById('count');
+  ui.countV = document.getElementById('countVal');
+  ui.spread = document.getElementById('spread');
+  ui.spreadV= document.getElementById('spreadVal');
+
+  ui.count.addEventListener('input', ()=>{ ui.countV.textContent = ui.count.value; assemble(); redraw(); });
+  ui.spread.addEventListener('input', ()=>{ ui.spreadV.textContent = ui.spread.value; assemble(); redraw(); });
+  ui.regen.addEventListener('click', ()=>{ seed = floor(random(1e9)); assemble(); redraw(); });
+
+  assemble();
+}
+
+function windowResized(){
+  const container = document.querySelector('main');
+  const w = Math.min(container.clientWidth, 900);
+  const h = Math.max(560, Math.min(window.innerHeight - 120, 1100));
+  resizeCanvas(w, h);
+  assemble(); redraw();
+}
+
+class Tulip {
+  constructor(x, y, s=1, tilt=0){
+    this.x=x; this.y=y; this.s=s; this.tilt=tilt;
+    this.headW = random(70, 95) * s;    // ancho de la cabeza
+    this.headH = random(90, 125) * s;   // alto de la cabeza
+    this.open  = random(0.15, 0.35);    // apertura de pétalos
+    this.stemW = 10 * s;
+    this.leafS = random(0.9, 1.2) * s;
+    this.hueShift = random(-6, 6);      // leve variación del amarillo
+  }
+
+  drawHead(){
+    push();
+    translate(this.x, this.y);
+    rotate(this.tilt);
+
+    // sombra suave detrás
+    noStroke();
+    fill(0,0,0,40);
+    ellipse(6, 10, this.headW*0.9, this.headH*0.5);
+
+    // copa central
+    const yDark = colorCSSVar('--yellow-dark');
+    const yMain = colorCSSVar('--yellow');
+    const yShade= lerpColorHex(yMain, '#000000', 0.08);
+
+    // pétalo central (frontal)
+    fill(yMain);
+    beginShape();
+    vertex(0, 0);
+    bezierVertex(this.headW*0.35, -this.headH*0.10, this.headW*0.42, -this.headH*0.55, 0, -this.headH);
+    bezierVertex(-this.headW*0.42, -this.headH*0.55, -this.headW*0.35, -this.headH*0.10, 0, 0);
+    endShape(CLOSE);
+
+    // borde superior más oscuro (efecto volumen)
+    fill(yDark + 'cc'); // con alpha
+    beginShape();
+    vertex(0, -this.headH*0.96);
+    bezierVertex(this.headW*0.30, -this.headH*0.65, this.headW*0.28, -this.headH*0.35, 0, -this.headH*0.28);
+    bezierVertex(-this.headW*0.28, -this.headH*0.35, -this.headW*0.30, -this.headH*0.65, 0, -this.headH*0.96);
+    endShape(CLOSE);
+
+    // pétalos laterales (izq/der) por detrás
+    const spread = this.open;
+    push();
+    translate(0, -this.headH*0.12);
+
+    // izquierdo
+    push();
+    rotate(-spread*60);
+    fill(yShade);
+    beginShape();
+    vertex(0, this.headH*0.25);
+    bezierVertex(-this.headW*0.55, 0, -this.headW*0.55, -this.headH*0.55, 0, -this.headH*0.75);
+    bezierVertex(this.headW*0.05, -this.headH*0.35, -this.headW*0.05, -this.headH*0.20, 0, this.headH*0.25);
+    endShape(CLOSE);
+    pop();
+
+    // derecho
+    push();
+    rotate(spread*60);
+    fill(yShade);
+    beginShape();
+    vertex(0, this.headH*0.25);
+    bezierVertex(this.headW*0.55, 0, this.headW*0.55, -this.headH*0.55, 0, -this.headH*0.75);
+    bezierVertex(-this.headW*0.05, -this.headH*0.35, this.headW*0.05, -this.headH*0.20, 0, this.headH*0.25);
+    endShape(CLOSE);
+    pop();
+
+    // base de la flor (sépalos simplificados)
+    fill(colorCSSVar('--stem'));
+    beginShape();
+    vertex(-this.headW*0.18, this.headH*0.02);
+    bezierVertex(0, this.headH*0.10, 0, this.headH*0.10, this.headW*0.18, this.headH*0.02);
+    bezierVertex(this.headW*0.14, this.headH*0.20, -this.headW*0.14, this.headH*0.20, -this.headW*0.18, this.headH*0.02);
+    endShape(CLOSE);
+
+    pop();
+    pop();
+  }
+
+  drawStem(anchorX, anchorY){
+    // Curva Bezier desde la base de la cabeza al punto de anclaje
+    const sx = this.x, sy = this.y + this.headH*0.05;
+    const midY = (sy + anchorY)/2 + random(-30, 20);
+    const c1x = lerp(sx, anchorX, 0.25) + random(-25, 25);
+    const c2x = lerp(sx, anchorX, 0.75) + random(-25, 25);
+
+    stroke(colorCSSVar('--stem'));
+    strokeWeight(this.stemW);
+    strokeCap(ROUND);
+    noFill();
+    bezier(sx, sy, c1x, midY, c2x, midY, anchorX, anchorY);
+
+    // Hoja en el tallo
+    const t = random(0.45, 0.65);
+    const p = bezierPointXY(sx, sy, c1x, midY, c2x, midY, anchorX, anchorY, t);
+    push();
+    translate(p.x, p.y);
+    rotate(random(-40, 40));
+    noStroke();
+    fill(colorCSSVar('--leaf'));
+    beginShape();
+    for (let th=0; th<=180; th+=5) vertex(cos(th)*36*this.leafS, sin(th)*16*this.leafS);
+    for (let th=180; th>=0; th-=5) vertex(cos(th)*22*this.leafS, -sin(th)*10*this.leafS);
+    endShape(CLOSE);
+    pop();
+  }
+}
+
+/* ============= helpers colores/geom ============= */
+function getVar(name){
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+function colorCSSVar(varName){ return getVar(varName); }
+function hexToRgb(h){ const c=h.replace('#',''); return {r:parseInt(c.slice(0,2),16), g:parseInt(c.slice(2,4),16), b:parseInt(c.slice(4,6),16)}; }
+function lerpColorHex(hex1, hex2, t){
+  const a=hexToRgb(hex1), b=hexToRgb(hex2);
+  const r = floor(lerp(a.r,b.r,t)), g = floor(lerp(a.g,b.g,t)), bl = floor(lerp(a.b,b.b,t));
+  return `#${r.toString(16).padStart(2,'0')}${g.toString(16).padStart(2,'0')}${bl.toString(16).padStart(2,'0')}`;
+}
+function bezierPointXY(x1,y1,c1x,c1y,c2x,c2y,x2,y2,t){
+  const u=1-t;
+  const x = u*u*u*x1 + 3*u*u*t*c1x + 3*u*t*t*c2x + t*t*t*x2;
+  const y = u*u*u*y1 + 3*u*u*t*c1y + 3*u*t*t*c2y + t*t*t*y2;
+  return {x,y};
+}
+
+/* ============= layout ramo ============= */
+function assemble(){
+  randomSeed(seed);
+  tulips = [];
+
+  const count = int(document.getElementById('count').value);     // 5,7,9,11
+  const spreadPct = int(document.getElementById('spread').value);// 40..100 (apertura del abanico)
+
+  cx = width * 0.5;
+  baseY = height * 0.86;
+  cy = height * (width < 520 ? 0.40 : 0.42); // un poco más arriba en móviles
+
+  // Abanico de posiciones con separación mínima
+  const spreadX = width * (spreadPct/100) * 0.45;
+  const spreadY = height * 0.16;
+  const minDist = map(spreadPct, 40, 100, 70, 110); // más apertura = más distancia
+  const candidates = [];
+
+  // Generamos posiciones iniciales
+  for(let i=0;i<count;i++){
+    let tries=0, ok=false, px=0, py=0;
+    while(tries<200 && !ok){
+      px = cx + map(i, 0, count-1, -spreadX, spreadX) + random(-30, 30);
+      py = cy + random(-spreadY, spreadY*0.5);
+      ok = true;
+      for(const c of candidates){
+        if (dist(px,py,c.x,c.y) < minDist) { ok=false; break; }
+      }
+      tries++;
+    }
+    candidates.push({x:px, y:py, s:random(0.85, 1.15), tilt:random(-12, 12)});
+  }
+
+  // Pequeña relajación para evitar amontonamiento
+  for(let step=0; step<40; step++){
+    for(let i=0;i<candidates.length;i++){
+      for(let j=i+1;j<candidates.length;j++){
+        const a=candidates[i], b=candidates[j];
+        let dx=b.x-a.x, dy=b.y-a.y;
+        const d = sqrt(dx*dx+dy*dy) || 0.0001;
+        if(d < minDist){
+          const push = (minDist - d) * 0.04;
+          dx/=d; dy/=d;
+          a.x -= dx*push; a.y -= dy*push*0.6;
+          b.x += dx*push; b.y += dy*push*0.6;
+        }
+      }
+    }
+  }
+
+  // Instanciar tulipanes
+  for(const p of candidates){
+    tulips.push(new Tulip(p.x, p.y, p.s, p.tilt));
+  }
+}
+
+function draw(){
+  background(getVar('--bg'));
+
+  // Sombra del ramo
+  noStroke(); fill(0,0,0,45);
+  ellipse(cx, baseY+28, width*0.42, 42);
+
+  // Trazar tallos primero (detrás)
+  for(const t of shuffle([...tulips])){
+    t.drawStem(cx, baseY);
+  }
+
+  // Papel del ramo
+  drawWrapPaper();
+
+  // Cabezas de tulipán
+  for(const t of tulips){ t.drawHead(); }
+
+  // Moño
+  drawRibbon();
+}
+
+/* ============= papel y moño ============= */
+function drawWrapPaper(){
+  push();
+  const paper = getVar('--paper');
+  const edge  = getVar('--paper-edge');
+
+  noStroke(); fill(paper);
+  const w = width*0.62, h = height*0.32;
+  const left = cx - w/2, right = cx + w/2;
+  const top = baseY - h*0.78, bottom = baseY + h*0.08;
+
+  beginShape();
+  vertex(left,  bottom);
+  bezierVertex(left+30, top+h*0.12, cx-70, top, cx, top);
+  bezierVertex(cx+70, top, right-30, top+h*0.12, right, bottom);
+  vertex(cx, baseY+18);
+  endShape(CLOSE);
+
+  // Pliegue derecho
+  fill(edge);
+  beginShape();
+  vertex(cx, baseY+18);
+  vertex(right, bottom);
+  bezierVertex(right-24, top+h*0.18, cx+58, top+10, cx, top+16);
+  endShape(CLOSE);
+
+  // Líneas sutiles
+  noFill(); stroke(0,0,0,30); strokeWeight(2);
+  line(left+10, bottom-6, cx, top+14);
+  line(right-10, bottom-6, cx, top+14);
+  pop();
+}
+
+function drawRibbon(){
+  push();
+  translate(cx, baseY+8);
+  noStroke(); fill(getVar('--ribbon'));
+  rectMode(CENTER);
+  rect(0, 0, width*0.26, 16, 8);
+
+  // lazos
+  push(); translate(-18, 0);
+  beginShape();
+  for(let t=0;t<=180;t+=6) vertex(cos(t)*34, -sin(t)*18);
+  for(let t=180;t>=0;t-=6) vertex(cos(t)*16, sin(t)*9);
+  endShape(CLOSE);
+  pop();
+
+  push(); translate(18, 0);
+  beginShape();
+  for(let t=0;t<=180;t+=6) vertex(cos(t)*34, -sin(t)*18);
+  for(let t=180;t>=0;t-=6) vertex(cos(t)*16, sin(t)*9);
+  endShape(CLOSE);
+  pop();
+
+  // tiras
+  beginShape(); vertex(-6, 8); vertex(-18, 46); vertex(-10, 50); vertex(-2, 16); endShape(CLOSE);
+  beginShape(); vertex( 6, 8); vertex( 18, 48); vertex( 10, 52); vertex( 2, 16); endShape(CLOSE);
+  pop();
+}
+
+/* ============= util ============= */
+function shuffle(arr){
+  for(let i=arr.length-1;i>0;i--){
+    const j = floor(random(i+1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+</script>
+</body>
+</html>
